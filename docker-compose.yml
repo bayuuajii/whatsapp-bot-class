@@ -1,0 +1,9 @@
+version: '3.8'
+services:
+  bot-wa:
+    build: .
+    container_name: bot-wa-kelas
+    restart: unless-stopped
+    volumes:
+      - ./auth:/app/auth
+      - ./data:/app/data

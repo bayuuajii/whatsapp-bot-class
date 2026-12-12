@@ -1,7 +1,8 @@
 module.exports = {
   groupIds: [
     '120363414542945164@g.us',
-    '120363410320553031@g.us' ],
+    '120363410320553031@g.us' 
+  ],
 
   subjects: {
     '1': 'BASIC ENGLISH FOR INTERNATIONAL COMMUNICATION',
@@ -54,10 +55,8 @@ module.exports = {
     { nama: 'MUHAMAD MAULANA RISKI', nim: '261011400857' },
     { nama: 'MUHAMMAD FAHRI JAINURY', nim: '261011401007' },
     { nama: 'MUHAMMAD FAREL PRATAMA', nim: '261011400994' },
-    { nama: 'MUHAMMAD KHOIRUR RIDHO', nim: '261011401046' },
     { nama: 'NAUFALRIAN TIRTA YASSAR NASUTION', nim: '261011401385' },
     { nama: 'PUTTIE ALLYZA', nim: '261011400966' },
-    { nama: 'RAFFA THORIQ', nim: '261011401375' },
     { nama: 'RAFI YUSUF PERMANA', nim: '261011401389' },
     { nama: 'RAIHAN PADRI MAEHESA', nim: '261011400988' },
     { nama: 'SISKA', nim: '261011400888' },

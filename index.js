@@ -59,10 +59,11 @@ function menuText() {
 /menu - Lihat daftar perintah bot
 /jadwal - Lihat jadwal kuliah hari ini
 /jadwallengkap - Lihat semua jadwal kuliah
-/infotugas - Lihat daftar tugas aktif
-/addtugas - Tambah tugas (contoh: /addtugas 1_writing_30-11-2026_20:00)
+/infotugas - Lihat daftar tugas & info aktif
+/addtugas - Tambah tugas matkul (contoh: /addtugas 1_writing_30-11-2026_20:00)
+/pengingat - Tambah info umum (contoh: /pengingat bayar_ukt_10-12-2026_20:00)
 /hapustugas - Hapus tugas (/hapustugas 1 atau /hapustugas all)
-/absen - Lihat/kelola daftar absen kelas
+/absen - Lihat daftar absen kelas
 
 *Info Otomatis:* Pengingat grup otomatis aktif tiap Senin, Rabu, Kamis, Jumat jam 12:01 WIB.`;
 }
@@ -102,16 +103,21 @@ function jadwalLengkapText() {
 
 function infoTugasText() {
   const now = dayjs().tz(TZ);
-  let out = `*DAFTAR TUGAS AKTIF*\n_${now.format('HH:mm:ss dddd, D MMMM YYYY')} WIB_\n\n`;
+  let out = `*DAFTAR TUGAS & INFO AKTIF*\n_${now.format('HH:mm:ss dddd, D MMMM YYYY')} WIB_\n\n`;
 
-  if (!tasks.length) return `${out}Belum ada tugas.`;
+  if (!tasks.length) return `${out}Belum ada tugas atau info.`;
 
   tasks.forEach((t, i) => {
     const deadline = dayjs(t.deadline).tz(TZ);
     const telat = deadline.isBefore(now) ? ' [TERLAMBAT]' : '';
-    const matkulName = CONFIG.subjects[t.courseId] || `MATKUL ${t.courseId}`;
     
-    out += `${i + 1}. *[Matkul ${t.courseId}] ${matkulName}*${telat}\n`;
+    if (t.courseId === 'GENERAL') {
+      out += `${i + 1}. *[INFO UMUM]*${telat}\n`;
+    } else {
+      const matkulName = CONFIG.subjects[t.courseId] || `MATKUL ${t.courseId}`;
+      out += `${i + 1}. *[Matkul ${t.courseId}] ${matkulName}*${telat}\n`;
+    }
+    
     out += `📝 ${t.taskDesc}\n`; 
     out += `⏰ deadline: ${formatDeadline(t.deadline)}\n`;
     if (i < tasks.length - 1) out += '\n';
@@ -137,6 +143,17 @@ function parseAddArgs(args) {
 
   if (!deadline.isValid()) return null;
   return { courseId, taskDesc, deadline };
+}
+
+function parsePengingatArgs(args) {
+  const match = args.match(/^(.+)_(\d{2}-\d{2}-\d{4})_(\d{2}:\d{2})$/);
+  if (!match) return null;
+
+  const taskDesc = match[1].replace(/_/g, ' ').trim();
+  const deadline = dayjs.tz(`${match[2]} ${match[3]}`, 'DD-MM-YYYY HH:mm', TZ);
+
+  if (!deadline.isValid()) return null;
+  return { taskDesc, deadline };
 }
 
 async function handleMessage(m) {
@@ -184,6 +201,28 @@ async function handleMessage(m) {
       });
     }
 
+    if (cmd === '/pengingat') {
+      const parsed = parsePengingatArgs(args);
+      if (!parsed) {
+        return await sock.sendMessage(jid, { 
+          text: `*FORMAT SALAH* ❌\n\nGunakan format:\n/pengingat [InfoPengingat]_[DD-MM-YYYY]_[HH:mm]\n\n*Contoh Benar:*\n/pengingat bayar_ukt_10-12-2026_20:00` 
+        });
+      }
+
+      tasks.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        courseId: 'GENERAL',
+        taskDesc: parsed.taskDesc,
+        deadline: parsed.deadline.toISOString(),
+        createdAt: new Date().toISOString()
+      });
+      saveJson(TASKS_FILE, tasks);
+
+      return await sock.sendMessage(jid, {
+        text: `*Info Umum ditambahkan:*\n${tasks.length}. *[INFO UMUM]*\n📝 ${parsed.taskDesc}\n⏰ deadline: ${formatDeadline(parsed.deadline.toISOString())}`
+      });
+    }
+
     if (cmd === '/hapustugas') {
       if (!args) return await sock.sendMessage(jid, { text: `Format: /hapustugas 1\nAtau: /hapustugas all` });
 
@@ -191,20 +230,20 @@ async function handleMessage(m) {
         const jumlah = tasks.length;
         tasks = [];
         saveJson(TASKS_FILE, tasks);
-        return await sock.sendMessage(jid, { text: `*Semua tugas dihapus.*\nTotal: ${jumlah} tugas` });
+        return await sock.sendMessage(jid, { text: `*Semua tugas & info dihapus.*\nTotal: ${jumlah} data` });
       }
 
       const nomor = Number(args);
       if (!Number.isInteger(nomor) || nomor < 1 || nomor > tasks.length) {
-        return await sock.sendMessage(jid, { text: `Nomor tugas tidak valid.\nGunakan /infotugas.` });
+        return await sock.sendMessage(jid, { text: `Nomor tidak valid.\nGunakan /infotugas.` });
       }
 
       const removed = tasks.splice(nomor - 1, 1)[0];
       saveJson(TASKS_FILE, tasks);
       
-      const matkulName = CONFIG.subjects[removed.courseId] || `MATKUL ${removed.courseId}`;
+      const label = removed.courseId === 'GENERAL' ? '*[INFO UMUM]*' : `*[Matkul ${removed.courseId}] ${CONFIG.subjects[removed.courseId] || 'MATKUL'}*`;
       return await sock.sendMessage(jid, {
-        text: `*Tugas dihapus:*\n${nomor}. *[Matkul ${removed.courseId}] ${matkulName}*\n📝 ${removed.taskDesc}\n\nSisa tugas: ${tasks.length}`
+        text: `*Data dihapus:*\n${nomor}. ${label}\n📝 ${removed.taskDesc}\n\nSisa data: ${tasks.length}`
       });
     }
   } catch (err) {
@@ -216,73 +255,41 @@ async function cekPengingat() {
   if (!sock) return;
   const now = dayjs().tz(TZ);
   const hari = now.format('dddd');
-
-  if (!['Senin', 'Rabu', 'Kamis', 'Jumat'].includes(hari)) return;
-  
   const today = now.format('YYYY-MM-DD');
   const timeString = now.format('HH:mm');
 
   // ==========================================
-  // 1. PENGINGAT HARIAN (Jam 12:01)
+  // AUTO-CLEANUP & PENGINGAT DEADLINE 6 JAM
   // ==========================================
-  const dailyKey = `harian:${today}`;
-  if (timeString === '12:01' && !reminders[dailyKey]) {
-    let text = `@semua\n_${now.format('HH:mm:ss dddd, D MMMM YYYY')} WIB_\n*PENGINGAT OTOMATIS*\n\n`;
-    
-    const list = CONFIG.schedule[hari] || [];
-    if (list.length === 0) {
-      text += `*Jadwal Kuliah:*\n-\n`;
-    } else {
-      text += `*Jadwal Kuliah:*\n`;
-      list.forEach((mk, i) => {
-        text += `${i + 1}. [Matkul ${mk.id}] *${mk.name}*\n   ${mk.start} - ${mk.end} WIB | ${mk.dosen}\n`;
-      });
-    }
+  let updatedTasks = [];
+  let tasksChanged = false;
 
-    let tugasHariIni = [];
-    for (const task of tasks) {
-      const deadline = dayjs(task.deadline).tz(TZ);
-      if (deadline.format('YYYY-MM-DD') === today) {
-        const matkulName = CONFIG.subjects[task.courseId] || `MATKUL ${task.courseId}`;
-        tugasHariIni.push(`- [Matkul ${task.courseId}] *${matkulName}*\n  📝 ${task.taskDesc} (Deadline: ${deadline.format('HH:mm')} WIB)`);
-      }
-    }
-
-    text += `\n*Daftar Tugas Hari Ini:*\n`;
-    if (tugasHariIni.length === 0) {
-      text += `-\n`;
-    } else {
-      text += `${tugasHariIni.join('\n')}\n`;
-    }
-
-    for (const groupId of CONFIG.groupIds) {
-      try { 
-        const groupMetadata = await sock.groupMetadata(groupId);
-        const participants = groupMetadata.participants.map(p => p.id);
-        await sock.sendMessage(groupId, { text: text, mentions: participants }); 
-      } catch (err) {
-        console.error(`Gagal kirim pengingat harian ke ${groupId}:`, err);
-      }
-    }
-    reminders[dailyKey] = true;
-    saveJson(REMINDER_FILE, reminders);
-  }
-
-  // ==========================================
-  // 2. PENGINGAT DEADLINE TUGAS (Dinamis 6 Jam Sebelum)
-  // ==========================================
   for (const task of tasks) {
     const deadline = dayjs(task.deadline).tz(TZ);
     const diffMs = deadline.diff(now);
     const sixHoursMs = 6 * 60 * 60 * 1000;
 
+    // Auto Cleanup: Hapus jika waktu sudah lewat 1 detik pun
+    if (diffMs <= 0) {
+      tasksChanged = true;
+      continue; // Data ini tidak dimasukkan ke updatedTasks (artinya dihapus)
+    }
+
+    updatedTasks.push(task);
+
+    // Pengingat 6 jam sebelum deadline
     if (diffMs > 0 && diffMs <= sixHoursMs) {
       const taskKey = `deadline:${task.id}`;
       
       if (!reminders[taskKey]) {
-        const matkulName = CONFIG.subjects[task.courseId] || `MATKUL ${task.courseId}`;
-        let text = `@semua\n_${now.format('HH:mm:ss dddd, D MMMM YYYY')} WIB_\n*PENGINGAT TUGAS*\n\n`;
-        text += `[Matkul ${task.courseId}] *${matkulName}*\n`;
+        let text = `@semua\n_${now.format('HH:mm:ss dddd, D MMMM YYYY')} WIB_\n*PENGINGAT DEADLINE*\n\n`;
+        
+        if (task.courseId === 'GENERAL') {
+          text += `*[INFO UMUM]*\n`;
+        } else {
+          text += `[Matkul ${task.courseId}] *${CONFIG.subjects[task.courseId] || 'MATKUL'}*\n`;
+        }
+        
         text += `📝 ${task.taskDesc}\n`;
         text += `⏰ Deadline: ${formatDeadline(task.deadline)}`;
 
@@ -300,6 +307,72 @@ async function cekPengingat() {
         saveJson(REMINDER_FILE, reminders);
       }
     }
+  }
+
+  // Simpan perubahan jika ada tugas yang dihapus otomatis
+  if (tasksChanged) {
+    tasks = updatedTasks;
+    saveJson(TASKS_FILE, tasks);
+  }
+
+  // ==========================================
+  // PENGINGAT HARIAN (Jam 12:01)
+  // ==========================================
+  const dailyKey = `harian:${today}`;
+  if (timeString === '12:01' && !reminders[dailyKey]) {
+    const list = CONFIG.schedule[hari] || [];
+    let tugasHariIni = [];
+
+    for (const task of tasks) {
+      const deadline = dayjs(task.deadline).tz(TZ);
+      if (deadline.format('YYYY-MM-DD') === today) {
+        tugasHariIni.push(task);
+      }
+    }
+
+    // HANYA kirim jika hari ini ada jadwal kuliah ATAU ada tugas/info hari ini
+    if (list.length > 0 || tugasHariIni.length > 0) {
+      let text = `@semua\n_${now.format('HH:mm:ss dddd, D MMMM YYYY')} WIB_\n*PENGINGAT OTOMATIS*\n\n`;
+      
+      // 1. Jadwal
+      if (list.length === 0) {
+        text += `*Jadwal Kuliah:*\n-\n`;
+      } else {
+        text += `*Jadwal Kuliah:*\n`;
+        list.forEach((mk, i) => {
+          text += `${i + 1}. [Matkul ${mk.id}] *${mk.name}*\n   ${mk.start} - ${mk.end} WIB | ${mk.dosen}\n`;
+        });
+      }
+
+      // 2. Tugas Hari Ini
+      text += `\n*Daftar Tugas & Info Hari Ini:*\n`;
+      if (tugasHariIni.length === 0) {
+        text += `-\n`;
+      } else {
+        tugasHariIni.forEach((task) => {
+          const deadline = dayjs(task.deadline).tz(TZ);
+          if (task.courseId === 'GENERAL') {
+            text += `- *[INFO UMUM]*\n  📝 ${task.taskDesc} (Deadline: ${deadline.format('HH:mm')} WIB)\n`;
+          } else {
+            text += `- [Matkul ${task.courseId}] *${CONFIG.subjects[task.courseId] || 'MATKUL'}*\n  📝 ${task.taskDesc} (Deadline: ${deadline.format('HH:mm')} WIB)\n`;
+          }
+        });
+      }
+
+      for (const groupId of CONFIG.groupIds) {
+        try { 
+          const groupMetadata = await sock.groupMetadata(groupId);
+          const participants = groupMetadata.participants.map(p => p.id);
+          await sock.sendMessage(groupId, { text: text, mentions: participants }); 
+        } catch (err) {
+          console.error(`Gagal kirim pengingat harian ke ${groupId}:`, err);
+        }
+      }
+    }
+    
+    // Tandai udah ngecek hari ini biar gak dobel
+    reminders[dailyKey] = true;
+    saveJson(REMINDER_FILE, reminders);
   }
 }
 
